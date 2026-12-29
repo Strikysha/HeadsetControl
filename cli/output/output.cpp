@@ -198,6 +198,10 @@ void processFeatureRequest(const FeatureRequest& req, DeviceData& dev, std::stri
             dev.errors.emplace_back(capability_to_string(CAP_VOLUME_LIMITER), req.result.message);
             dev.status = STATUS_PARTIAL;
         }
+    } else if (req.cap == CAP_INACTIVE_TIME && req.type == CAPABILITYTYPE_INFO) {
+        processSettingResult(req.result, dev, CAP_INACTIVE_TIME, dev.inactive_time);
+    } else if (req.cap == CAP_MICROPHONE_MUTE_LED_BRIGHTNESS && req.type == CAPABILITYTYPE_INFO) {
+        processSettingResult(req.result, dev, CAP_MICROPHONE_MUTE_LED_BRIGHTNESS, dev.mic_mute_led_brightness);
     } else if (req.type == CAPABILITYTYPE_ACTION) {
         processActionResult(req, dev, device_name);
     }
@@ -423,6 +427,14 @@ void outputYaml(const OutputData& data)
                 s.write("volume_limiter", *dev.volume_limiter);
             }
 
+            if (dev.inactive_time.has_value()) {
+                s.write("inactive_time", *dev.inactive_time);
+            }
+
+            if (dev.mic_mute_led_brightness.has_value()) {
+                s.write("microphone_mute_led_brightness", *dev.mic_mute_led_brightness);
+            }
+
             if (dev.mic_attached.has_value()) {
                 s.write("mic_attached", *dev.mic_attached);
             }
@@ -579,6 +591,14 @@ void outputEnv(const OutputData& data)
             s.write(prefix + "_VOLUME_LIMITER", *dev.volume_limiter ? 1 : 0);
         }
 
+        if (dev.inactive_time.has_value()) {
+            s.write(prefix + "_INACTIVE_TIME", *dev.inactive_time);
+        }
+
+        if (dev.mic_mute_led_brightness.has_value()) {
+            s.write(prefix + "_MICROPHONE_MUTE_LED_BRIGHTNESS", *dev.mic_mute_led_brightness);
+        }
+
         if (dev.mic_attached.has_value()) {
             s.write(prefix + "_MIC_ATTACHED", *dev.mic_attached ? 1 : 0);
         }
@@ -693,6 +713,16 @@ void outputStandard(const OutputData& data, bool print_capabilities)
             outputted = true;
         }
 
+        if (dev.inactive_time.has_value()) {
+            s.println("Inactive time: {} min", *dev.inactive_time);
+            outputted = true;
+        }
+
+        if (dev.mic_mute_led_brightness.has_value()) {
+            s.println("Microphone mute LED brightness: {}", *dev.mic_mute_led_brightness);
+            outputted = true;
+        }
+
         if (dev.mic_attached.has_value()) {
             s.println("Mic: {}", *dev.mic_attached ? "attached" : "detached");
             outputted = true;
@@ -789,6 +819,10 @@ void outputShort(const OutputData& data, bool print_capabilities)
             s.printValue(*dev.microphone_volume);
         } else if (dev.volume_limiter.has_value()) {
             s.printValue(*dev.volume_limiter ? 1 : 0);
+        } else if (dev.inactive_time.has_value()) {
+            s.printValue(*dev.inactive_time);
+        } else if (dev.mic_mute_led_brightness.has_value()) {
+            s.printValue(*dev.mic_mute_led_brightness);
         }
     }
 

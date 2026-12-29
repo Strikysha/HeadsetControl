@@ -54,6 +54,8 @@ public:
     static constexpr size_t SIDETONE_OFFSET       = 62;
     static constexpr size_t VOLUME_LIMITER_OFFSET = 63;
     static constexpr uint8_t MIC_VOLUME_MAX_STEP  = 15;
+    static constexpr size_t INACTIVE_TIME_OFFSET  = 1;
+    static constexpr size_t MUTE_LED_OFFSET       = 2;
     static constexpr std::array<uint8_t, 11> SIDETONE_LEVELS {
         0, 16, 27, 38, 49, 60, 71, 82, 93, 104, 128
     };
@@ -121,7 +123,8 @@ public:
     /// audio_settings struct this reads — sidetone at offset 62.
     constexpr int getReadableCapabilities() const override
     {
-        return B(CAP_SIDETONE) | B(CAP_MICROPHONE_VOLUME) | B(CAP_VOLUME_LIMITER);
+        return B(CAP_SIDETONE) | B(CAP_MICROPHONE_VOLUME) | B(CAP_VOLUME_LIMITER)
+            | B(CAP_INACTIVE_TIME) | B(CAP_MICROPHONE_MUTE_LED_BRIGHTNESS) | B(CAP_EQUALIZER_PRESET);
     }
 
     std::optional<EqualizerInfo> getEqualizerInfo() const override
@@ -301,6 +304,24 @@ public:
         };
     }
 
+    Result<InactiveTimeResult> getInactiveTime(hid_device* device_handle) override
+    {
+        auto reply = readUxSettings(device_handle);
+        if (!reply) {
+            return reply.error();
+        }
+
+        if (reply->bytes_read < INACTIVE_TIME_OFFSET + 1) {
+            return DeviceError::protocolError("SteelSeries UX settings response too short");
+        }
+
+        return InactiveTimeResult {
+            .minutes     = reply->data[INACTIVE_TIME_OFFSET],
+            .min_minutes = 0,
+            .max_minutes = 255
+        };
+    }
+
     Result<MicVolumeResult> setMicVolume(hid_device* device_handle, uint8_t volume) override
     {
         // 16 levels: 0x00 to 0x0F
@@ -378,6 +399,42 @@ public:
 
         return MicMuteLedBrightnessResult {
             .brightness     = brightness,
+            .min_brightness = 0,
+            .max_brightness = 3
+        };
+    }
+
+    Result<MicMuteLedBrightnessResult> getMicMuteLedBrightness(hid_device* device_handle) override
+    {
+        auto reply = readUxSettings(device_handle);
+        if (!reply) {
+            return reply.error();
+        }
+
+        if (reply->bytes_read < MUTE_LED_OFFSET + 1) {
+            return DeviceError::protocolError("SteelSeries UX settings response too short");
+        }
+
+        uint8_t normalized = 0;
+        switch (reply->data[MUTE_LED_OFFSET]) {
+        case 0x00:
+            normalized = 0;
+            break;
+        case 0x01:
+            normalized = 1;
+            break;
+        case 0x04:
+            normalized = 2;
+            break;
+        case 0x0A:
+            normalized = 3;
+            break;
+        default:
+            return DeviceError::protocolError("Invalid SteelSeries mic mute LED brightness value");
+        }
+
+        return MicMuteLedBrightnessResult {
+            .brightness     = normalized,
             .min_brightness = 0,
             .max_brightness = 3
         };
@@ -484,6 +541,42 @@ public:
         }
 
         return EqualizerPresetResult { .preset = preset, .total_presets = EQUALIZER_PRESETS_COUNT };
+    }
+
+    Result<EqualizerPresetResult> getEqualizerPreset(hid_device* device_handle) override
+    {
+        auto reply = readAudioSettings(device_handle);
+        if (!reply) {
+            return reply.error();
+        }
+
+        constexpr size_t EQ_END_OFFSET = 1 + EQUALIZER_BANDS * 6;
+        if (reply->bytes_read < EQ_END_OFFSET) {
+            return DeviceError::protocolError("SteelSeries settings response too short");
+        }
+
+        const std::array<const std::array<float, EQUALIZER_BANDS>*, EQUALIZER_PRESETS_COUNT> presets {
+            &PRESET_FLAT, &PRESET_BASS, &PRESET_FOCUS, &PRESET_SMILEY
+        };
+
+        for (uint8_t p = 0; p < EQUALIZER_PRESETS_COUNT; ++p) {
+            bool matches = true;
+            for (int i = 0; i < EQUALIZER_BANDS; ++i) {
+                const uint8_t filter_byte = reply->data[1 + 6 * i + 2];
+                const uint8_t raw_gain    = reply->data[1 + 6 * i + 3];
+                const uint8_t expected    = static_cast<uint8_t>(EQUALIZER_GAIN_BASE + (*presets[p])[i] * 2);
+                const bool graphic_filter = (filter_byte == 0x01 || filter_byte == 0x04 || filter_byte == 0x05);
+                if (!graphic_filter || raw_gain != expected) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches) {
+                return EqualizerPresetResult { .preset = p, .total_presets = EQUALIZER_PRESETS_COUNT };
+            }
+        }
+
+        return DeviceError::notSupported("Active equalizer curve does not match a built-in preset");
     }
 
     Result<EqualizerResult> setEqualizer(hid_device* device_handle, const EqualizerSettings& settings) override

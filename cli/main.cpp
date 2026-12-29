@@ -217,6 +217,8 @@ struct Options {
     bool request_noise_filter                 = false;
     bool request_microphone_volume            = false;
     bool request_volume_limiter               = false;
+    bool request_inactive_time                = false;
+    bool request_mic_mute_led_brightness      = false;
 
     // Complex settings
     std::optional<EqualizerSettings> equalizer;
@@ -305,7 +307,21 @@ std::optional<cli::ParseError> configureParser(cli::ArgumentParser& parser, Opti
                 opts.light_color = *color;
                 return std::nullopt; }, "Set light color, which also turns the lights on", "RRGGBB")
         .toggle('v', "voice-prompt", opts.voice_prompts_enabled, "Turn voice prompts off (0) or on (1)")
-        .value('i', "inactive-time", opts.inactive_time, uint8_t(0), uint8_t(90), "Set inactive time in minutes", "MINUTES")
+        .custom('i', "inactive-time", cli::ArgRequirement::Optional, [&opts](std::optional<std::string_view> arg) -> std::optional<cli::ParseError> {
+                if (!arg || arg->empty()) {
+                    opts.inactive_time.reset();
+                    opts.request_inactive_time = true;
+                    return std::nullopt;
+                }
+
+                uint8_t minutes {};
+                if (auto error = cli::parseInteger(*arg, minutes, uint8_t(0), uint8_t(90), "inactive-time")) {
+                    return error;
+                }
+
+                opts.inactive_time = minutes;
+                opts.request_inactive_time = false;
+                return std::nullopt; }, "Get inactive time, or set it in minutes", "MINUTES")
         .flag('m', "chatmix", opts.request_chatmix, "Get chat-mix level")
         .value('n', "notificate", opts.notification_sound, uint8_t(0), uint8_t(255), "Play notification sound", "SOUNDID")
         .toggle('r', "rotate-to-mute", opts.rotate_to_mute_enabled, "Toggle rotate to mute")
@@ -376,7 +392,21 @@ std::optional<cli::ParseError> configureParser(cli::ArgumentParser& parser, Opti
                 return std::nullopt; }, "Set parametric EQ bands", "BANDS")
 
         // === Microphone ===
-        .long_value("microphone-mute-led-brightness", opts.mic_mute_led_brightness, uint8_t(0), uint8_t(3), "Set mic mute LED brightness", "LEVEL")
+        .long_custom("microphone-mute-led-brightness", cli::ArgRequirement::Optional, [&opts](std::optional<std::string_view> arg) -> std::optional<cli::ParseError> {
+                if (!arg || arg->empty()) {
+                    opts.mic_mute_led_brightness.reset();
+                    opts.request_mic_mute_led_brightness = true;
+                    return std::nullopt;
+                }
+
+                uint8_t level {};
+                if (auto error = cli::parseInteger(*arg, level, uint8_t(0), uint8_t(3), "microphone-mute-led-brightness")) {
+                    return error;
+                }
+
+                opts.mic_mute_led_brightness = level;
+                opts.request_mic_mute_led_brightness = false;
+                return std::nullopt; }, "Get mic mute LED brightness, or set it", "LEVEL")
         .long_custom("microphone-volume", cli::ArgRequirement::Optional, [&opts](std::optional<std::string_view> arg) -> std::optional<cli::ParseError> {
                 if (!arg || arg->empty()) {
                     opts.mic_volume.reset();
@@ -1249,6 +1279,7 @@ void initializeFeatureRequests(std::vector<DiscoveredDevice>& devices, const Opt
         { CAP_NOTIFICATION_SOUND, CAPABILITYTYPE_ACTION, g_feature_params.notification_val, opts.notification_sound.has_value(), {} },
         { CAP_BATTERY_STATUS, CAPABILITYTYPE_INFO, std::monostate {}, opts.request_battery, {} },
         { CAP_INACTIVE_TIME, CAPABILITYTYPE_ACTION, g_feature_params.inactive_time_val, opts.inactive_time.has_value(), {} },
+        { CAP_INACTIVE_TIME, CAPABILITYTYPE_INFO, std::monostate {}, opts.request_inactive_time, {} },
         { CAP_CHATMIX_STATUS, CAPABILITYTYPE_INFO, std::monostate {}, opts.request_chatmix, {} },
         { CAP_SIDETONE_STATUS, CAPABILITYTYPE_INFO, std::monostate {}, opts.request_sidetone, {} },
         { CAP_VOICE_PROMPTS, CAPABILITYTYPE_ACTION, g_feature_params.voice_prompts_val, opts.voice_prompts_enabled.has_value(), {} },
@@ -1256,6 +1287,7 @@ void initializeFeatureRequests(std::vector<DiscoveredDevice>& devices, const Opt
         { CAP_EQUALIZER_PRESET, CAPABILITYTYPE_ACTION, g_feature_params.equalizer_preset_val, opts.equalizer_preset.has_value(), {} },
         { CAP_EQUALIZER_PRESET, CAPABILITYTYPE_INFO, std::monostate {}, opts.request_equalizer_preset, {} },
         { CAP_MICROPHONE_MUTE_LED_BRIGHTNESS, CAPABILITYTYPE_ACTION, g_feature_params.mic_led_val, opts.mic_mute_led_brightness.has_value(), {} },
+        { CAP_MICROPHONE_MUTE_LED_BRIGHTNESS, CAPABILITYTYPE_INFO, std::monostate {}, opts.request_mic_mute_led_brightness, {} },
         { CAP_MICROPHONE_VOLUME, CAPABILITYTYPE_ACTION, g_feature_params.mic_vol_val, opts.mic_volume.has_value(), {} },
         { CAP_MICROPHONE_VOLUME, CAPABILITYTYPE_INFO, std::monostate {}, opts.request_microphone_volume, {} },
         { CAP_EQUALIZER, CAPABILITYTYPE_ACTION, opts.equalizer.has_value() ? FeatureParam { g_feature_params.equalizer_settings } : FeatureParam { std::monostate {} }, opts.equalizer.has_value(), {} },

@@ -435,6 +435,72 @@ void testNova5MicVolumeAndVolumeLimiterReadback()
     SIDETONE_ASSERT(!device.getVolumeLimiter(nullptr).hasValue(), "short volume limiter frame should fail");
 }
 
+void testNova5UxSettingsAndEqPresetReadback()
+{
+    SidetoneMockHID hid;
+    TestableNova5 device(hid);
+
+    SIDETONE_ASSERT((device.getReadableCapabilities() & B(CAP_INACTIVE_TIME)) != 0,
+        "Nova 5 should advertise inactive time read-back");
+    SIDETONE_ASSERT((device.getReadableCapabilities() & B(CAP_MICROPHONE_MUTE_LED_BRIGHTNESS)) != 0,
+        "Nova 5 should advertise mic mute LED brightness read-back");
+    SIDETONE_ASSERT((device.getReadableCapabilities() & B(CAP_EQUALIZER_PRESET)) != 0,
+        "Nova 5 should advertise equalizer preset read-back");
+
+    auto makeUx = [](uint8_t minutes, uint8_t led_raw) {
+        std::vector<uint8_t> frame(64, 0);
+        frame[0] = 0xa0;
+        frame[1] = minutes;
+        frame[2] = led_raw;
+        return frame;
+    };
+
+    hid.reads.emplace_back(std::vector<uint8_t> { 0xb0, 0x03, 0x03, 0x63 });
+    hid.reads.emplace_back(makeUx(30, 0x01));
+    auto inactive = device.getInactiveTime(nullptr);
+    SIDETONE_ASSERT(inactive.hasValue() && inactive->minutes == 30, "inactive time should be 30 min");
+
+    // Check all four mute LED brightness mappings (0, 1, 4, 10 -> 0..3) and reject invalid byte.
+    const std::array<std::pair<uint8_t, uint8_t>, 4> led_cases { { { 0x00, 0 }, { 0x01, 1 }, { 0x04, 2 }, { 0x0a, 3 } } };
+    for (const auto& [raw, expected] : led_cases) {
+        hid.reads.emplace_back(makeUx(0, raw));
+        auto led = device.getMicMuteLedBrightness(nullptr);
+        SIDETONE_ASSERT(led.hasValue() && led->brightness == expected, "LED brightness mapping should match");
+    }
+    hid.reads.emplace_back(makeUx(0, 0x05));
+    SIDETONE_ASSERT(!device.getMicMuteLedBrightness(nullptr).hasValue(), "unknown LED byte should fail");
+
+    // Check preset readback across all 4 built-in presets + custom curve rejection.
+    const std::array<const std::array<float, 10>*, 4> presets {
+        &SteelSeriesArctisNova5::PRESET_FLAT,
+        &SteelSeriesArctisNova5::PRESET_BASS,
+        &SteelSeriesArctisNova5::PRESET_FOCUS,
+        &SteelSeriesArctisNova5::PRESET_SMILEY
+    };
+    for (uint8_t p = 0; p < presets.size(); ++p) {
+        std::vector<uint8_t> eq_frame(64, 0);
+        eq_frame[0] = 0x20;
+        for (int i = 0; i < 10; ++i) {
+            eq_frame[1 + 6 * i + 2] = 0x01;
+            eq_frame[1 + 6 * i + 3] = static_cast<uint8_t>(20 + (*presets[p])[i] * 2);
+        }
+        hid.reads.emplace_back(eq_frame);
+        auto res = device.getEqualizerPreset(nullptr);
+        SIDETONE_ASSERT(res.hasValue() && res->preset == p, "EQ preset readback should match built-in preset");
+    }
+
+    std::vector<uint8_t> custom_eq(64, 0);
+    custom_eq[0] = 0x20;
+    for (int i = 0; i < 10; ++i) {
+        custom_eq[1 + 6 * i + 2] = 0x01;
+        custom_eq[1 + 6 * i + 3] = 25;
+    }
+    hid.reads.emplace_back(custom_eq);
+    auto custom_res = device.getEqualizerPreset(nullptr);
+    SIDETONE_ASSERT(!custom_res.hasValue() && custom_res.error().code == DeviceError::Code::NotSupported,
+        "custom EQ curve should return NotSupported");
+}
+
 void runAllSteelSeriesSidetoneTests()
 {
     std::cout << "\n=== SteelSeries Sidetone Tests ===" << std::endl;
@@ -448,6 +514,7 @@ void runAllSteelSeriesSidetoneTests()
     testNova5SidetoneValidation();
     testNova5SidetoneAsyncStatusAndCapabilities();
     testNova5MicVolumeAndVolumeLimiterReadback();
+    testNova5UxSettingsAndEqPresetReadback();
     std::cout << "  SteelSeries sidetone tests passed" << std::endl;
 }
 
