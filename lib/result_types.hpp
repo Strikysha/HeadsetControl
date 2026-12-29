@@ -269,8 +269,9 @@ struct RotateToMuteResult {
  * @brief Equalizer preset result
  */
 struct EqualizerPresetResult {
-    uint8_t preset; // Preset ID
+    uint8_t preset; // Preset ID (valid when !is_custom)
     uint8_t total_presets; // Total number of presets available
+    bool is_custom = false; // True when active curve does not match a built-in preset
 };
 
 /**

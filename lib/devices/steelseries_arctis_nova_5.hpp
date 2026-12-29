@@ -3,7 +3,9 @@
 #include "../result_types.hpp"
 #include "device_utils.hpp"
 #include "protocols/steelseries_protocol.hpp"
+#include <algorithm>
 #include <array>
+#include <span>
 #include <string_view>
 
 using namespace std::string_view_literals;
@@ -118,15 +120,14 @@ public:
         return { .usagepage = 0xffc0, .usageid = 0x1, .interface_id = 3 };
     }
 
-    /// Audio settings (0x20: sidetone, mic volume, volume limiter) are shared
-    /// across Nova 5 (0x2232) and Nova 5X (0x2253). UX settings (0xa0:
-    /// inactive time, mic mute LED brightness) are verified on 0x2232 only,
-    /// so gate those two reads on the matched product ID until a 5X owner
-    /// confirms 0xa0. EQ preset read-back is intentionally omitted until a
-    /// contract for custom/parametric curves is agreed upstream.
+    /// Audio settings (0x20: sidetone, mic volume, volume limiter, EQ preset)
+    /// are shared across Nova 5 (0x2232) and Nova 5X (0x2253). UX settings
+    /// (0xa0: inactive time, mic mute LED brightness) are verified on 0x2232
+    /// only, so gate those two reads on the matched product ID until a 5X
+    /// owner confirms 0xa0.
     int getReadableCapabilities() const override
     {
-        int readable = B(CAP_SIDETONE) | B(CAP_MICROPHONE_VOLUME) | B(CAP_VOLUME_LIMITER);
+        int readable = B(CAP_SIDETONE) | B(CAP_MICROPHONE_VOLUME) | B(CAP_VOLUME_LIMITER) | B(CAP_EQUALIZER_PRESET);
         if (getMatchedProductId() == 0x2232) {
             readable |= B(CAP_INACTIVE_TIME) | B(CAP_MICROPHONE_MUTE_LED_BRIGHTNESS);
         }
@@ -554,23 +555,11 @@ public:
         return EqualizerPresetResult { .preset = preset, .total_presets = EQUALIZER_PRESETS_COUNT };
     }
 
-    Result<EqualizerResult> setEqualizer(hid_device* device_handle, const EqualizerSettings& settings) override
+    static std::array<uint8_t, EQUALIZER_BANDS * 6> encodeEqualizerBands(std::span<const float> bands)
     {
-        if (settings.size() != EQUALIZER_BANDS) {
-            return DeviceError::invalidParameter("Device requires exactly 10 equalizer bands");
-        }
-
-        std::array<uint8_t, MSG_SIZE> data {};
-        data[0] = 0x0;
-        data[1] = 0x33;
-
+        std::array<uint8_t, EQUALIZER_BANDS * 6> encoded {};
         for (int i = 0; i < EQUALIZER_BANDS; i++) {
-            float gain_value = settings.bands[i];
-            if (gain_value < EQUALIZER_GAIN_MIN || gain_value > EQUALIZER_GAIN_MAX) {
-                return DeviceError::invalidParameter("Gain values must be between -10 and +10");
-            }
-
-            uint8_t raw_gain = static_cast<uint8_t>(EQUALIZER_GAIN_BASE + gain_value * 2);
+            uint8_t raw_gain = static_cast<uint8_t>(EQUALIZER_GAIN_BASE + bands[i] * 2);
 
             // Gain flag: 0x01 for baseline, 0x04 for first band with non-baseline gain,
             // 0x05 for last band with non-baseline gain
@@ -584,15 +573,64 @@ public:
             }
 
             // Each band: 2 bytes frequency (LE), 1 byte gain flag, 1 byte gain, 2 bytes Q-factor (LE)
-            uint16_t freq       = BAND_FREQUENCIES[i];
-            data[2 + 6 * i]     = freq & 0xFF; // Frequency low byte
-            data[2 + 6 * i + 1] = (freq >> 8) & 0xFF; // Frequency high byte
-            data[2 + 6 * i + 2] = gain_flag;
-            data[2 + 6 * i + 3] = raw_gain;
+            uint16_t freq          = BAND_FREQUENCIES[i];
+            encoded[6 * i]         = freq & 0xFF; // Frequency low byte
+            encoded[6 * i + 1]     = (freq >> 8) & 0xFF; // Frequency high byte
+            encoded[6 * i + 2]     = gain_flag;
+            encoded[6 * i + 3]     = raw_gain;
             // Default Q-factor: 1.414 * 1000 = 1414 = 0x0586
-            data[2 + 6 * i + 4] = 0x86;
-            data[2 + 6 * i + 5] = 0x05;
+            encoded[6 * i + 4]     = 0x86;
+            encoded[6 * i + 5]     = 0x05;
         }
+        return encoded;
+    }
+
+    Result<EqualizerPresetResult> getEqualizerPreset(hid_device* device_handle) override
+    {
+        auto reply = readAudioSettings(device_handle);
+        if (!reply) {
+            return reply.error();
+        }
+
+        constexpr size_t EQ_SIZE       = EQUALIZER_BANDS * 6;
+        constexpr size_t EQ_END_OFFSET = 1 + EQ_SIZE;
+        if (reply->bytes_read < EQ_END_OFFSET) {
+            return DeviceError::protocolError("SteelSeries settings response too short");
+        }
+
+        const std::array<const std::array<float, EQUALIZER_BANDS>*, EQUALIZER_PRESETS_COUNT> presets {
+            &PRESET_FLAT, &PRESET_BASS, &PRESET_FOCUS, &PRESET_SMILEY
+        };
+        const auto active_bytes = std::span<const uint8_t>(reply->data).subspan(1, EQ_SIZE);
+
+        for (uint8_t p = 0; p < EQUALIZER_PRESETS_COUNT; ++p) {
+            const auto expected = encodeEqualizerBands(*presets[p]);
+            if (std::equal(expected.begin(), expected.end(), active_bytes.begin())) {
+                return EqualizerPresetResult { .preset = p, .total_presets = EQUALIZER_PRESETS_COUNT, .is_custom = false };
+            }
+        }
+
+        return EqualizerPresetResult { .preset = 0, .total_presets = EQUALIZER_PRESETS_COUNT, .is_custom = true };
+    }
+
+    Result<EqualizerResult> setEqualizer(hid_device* device_handle, const EqualizerSettings& settings) override
+    {
+        if (settings.size() != EQUALIZER_BANDS) {
+            return DeviceError::invalidParameter("Device requires exactly 10 equalizer bands");
+        }
+
+        for (int i = 0; i < EQUALIZER_BANDS; i++) {
+            float gain_value = settings.bands[i];
+            if (gain_value < EQUALIZER_GAIN_MIN || gain_value > EQUALIZER_GAIN_MAX) {
+                return DeviceError::invalidParameter("Gain values must be between -10 and +10");
+            }
+        }
+
+        std::array<uint8_t, MSG_SIZE> data {};
+        data[0]            = 0x0;
+        data[1]            = 0x33;
+        const auto encoded = encodeEqualizerBands(settings.bands);
+        std::copy(encoded.begin(), encoded.end(), data.begin() + 2);
 
         auto write_result = writeHID(device_handle, data, MSG_SIZE);
         if (!write_result) {

@@ -189,7 +189,11 @@ void processFeatureRequest(const FeatureRequest& req, DeviceData& dev, std::stri
     } else if (req.cap == CAP_HEADSET_VOLUME && req.type == CAPABILITYTYPE_INFO) {
         processHeadsetVolumeResult(req.result, dev);
     } else if (req.cap == CAP_EQUALIZER_PRESET && req.type == CAPABILITYTYPE_INFO) {
-        processSettingResult(req.result, dev, CAP_EQUALIZER_PRESET, dev.equalizer_preset);
+        if ((req.result.status == FEATURE_SUCCESS || req.result.status == FEATURE_INFO) && req.result.value == -1) {
+            dev.equalizer_preset_custom = true;
+        } else {
+            processSettingResult(req.result, dev, CAP_EQUALIZER_PRESET, dev.equalizer_preset);
+        }
     } else if (req.cap == CAP_NOISE_FILTER && req.type == CAPABILITYTYPE_INFO) {
         processSettingResult(req.result, dev, CAP_NOISE_FILTER, dev.noise_filter);
     } else if (req.cap == CAP_MICROPHONE_VOLUME && req.type == CAPABILITYTYPE_INFO) {
@@ -414,7 +418,9 @@ void outputYaml(const OutputData& data)
                 dev.headset_volume->serialize(s);
             }
 
-            if (dev.equalizer_preset.has_value()) {
+            if (dev.equalizer_preset_custom) {
+                s.write("equalizer_preset", std::string_view("custom"));
+            } else if (dev.equalizer_preset.has_value()) {
                 s.write("equalizer_preset", *dev.equalizer_preset);
             }
 
@@ -578,7 +584,9 @@ void outputEnv(const OutputData& data)
             s.write(prefix + "_HEADSET_VOLUME_DEVICE_LEVEL", dev.headset_volume->device_level);
         }
 
-        if (dev.equalizer_preset.has_value()) {
+        if (dev.equalizer_preset_custom) {
+            s.write(prefix + "_ACTIVE_EQUALIZER_PRESET", std::string_view("custom"));
+        } else if (dev.equalizer_preset.has_value()) {
             s.write(prefix + "_ACTIVE_EQUALIZER_PRESET", *dev.equalizer_preset);
         }
 
@@ -696,7 +704,10 @@ void outputStandard(const OutputData& data, bool print_capabilities)
             outputted = true;
         }
 
-        if (dev.equalizer_preset.has_value()) {
+        if (dev.equalizer_preset_custom) {
+            s.println("Equalizer preset: custom");
+            outputted = true;
+        } else if (dev.equalizer_preset.has_value()) {
             s.println("Equalizer preset: {}", *dev.equalizer_preset);
             outputted = true;
         }
@@ -818,6 +829,8 @@ void outputShort(const OutputData& data, bool print_capabilities)
             s.printValue(dev.sidetone->level);
         } else if (dev.headset_volume.has_value()) {
             s.printValue(dev.headset_volume->level);
+        } else if (dev.equalizer_preset_custom) {
+            s.printValue(std::string_view("custom"));
         } else if (dev.equalizer_preset.has_value()) {
             s.printValue(*dev.equalizer_preset);
         } else if (dev.noise_filter.has_value()) {

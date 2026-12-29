@@ -501,7 +501,7 @@ hsc_result_t hsc_get_equalizer_preset(hsc_headset_t headset, uint8_t* preset)
         return toErrorCode(result.error());
     }
 
-    *preset = result->preset;
+    *preset = result->is_custom ? HSC_EQUALIZER_PRESET_CUSTOM : result->preset;
     return HSC_RESULT_OK;
 }
 

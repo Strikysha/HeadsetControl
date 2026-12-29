@@ -487,13 +487,20 @@ HSC_API hsc_result_t hsc_get_headset_volume(hsc_headset_t headset, hsc_headset_v
 HSC_API hsc_result_t hsc_set_equalizer_preset(hsc_headset_t headset, uint8_t preset);
 
 /**
+ * @brief Sentinel written to *preset when the active EQ curve is custom/parametric
+ */
+#define HSC_EQUALIZER_PRESET_CUSTOM 255
+
+/**
  * @brief Read the active equalizer preset
  *
  * Only available when HSC_CAP_EQUALIZER_PRESET is set in
- * hsc_get_readable_capabilities().
+ * hsc_get_readable_capabilities(). When a custom or parametric curve is
+ * active instead of a built-in preset, returns HSC_RESULT_OK and writes
+ * HSC_EQUALIZER_PRESET_CUSTOM to @p preset.
  *
  * @param headset Headset handle
- * @param[out] preset Preset ID, as hsc_set_equalizer_preset() takes it
+ * @param[out] preset Preset ID as hsc_set_equalizer_preset() takes it, or HSC_EQUALIZER_PRESET_CUSTOM
  * @return HSC_RESULT_OK on success, negative error code on failure
  */
 HSC_API hsc_result_t hsc_get_equalizer_preset(hsc_headset_t headset, uint8_t* preset);

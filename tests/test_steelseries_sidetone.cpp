@@ -451,8 +451,8 @@ void testNova5UxSettingsReadbackAndGating()
         "Nova 5 should advertise inactive time read-back");
     SIDETONE_ASSERT((device.getReadableCapabilities() & B(CAP_MICROPHONE_MUTE_LED_BRIGHTNESS)) != 0,
         "Nova 5 should advertise mic mute LED brightness read-back");
-    SIDETONE_ASSERT((device.getReadableCapabilities() & B(CAP_EQUALIZER_PRESET)) == 0,
-        "Nova 5 should not advertise equalizer preset read-back yet");
+    SIDETONE_ASSERT((device.getReadableCapabilities() & B(CAP_EQUALIZER_PRESET)) != 0,
+        "Nova 5 should advertise equalizer preset read-back");
 
     // Nova 5X (0x2253) keeps 0x20 reads, but must gate unverified 0xa0 reads off.
     SidetoneMockHID hid_5x;
@@ -513,6 +513,57 @@ void testNova5UxSettingsReadbackAndGating()
     SIDETONE_ASSERT(!device.getMicMuteLedBrightness(nullptr).hasValue(), "unknown LED byte should fail");
 }
 
+void testNova5EqualizerPresetReadback()
+{
+    SidetoneMockHID hid;
+    TestableNova5 device(hid);
+
+    auto writeToReply = [](const std::vector<uint8_t>& write) {
+        std::vector<uint8_t> reply(64, 0);
+        reply[0] = 0x20;
+        std::copy_n(write.begin() + 2, 60, reply.begin() + 1);
+        return reply;
+    };
+
+    // Every built-in preset written by setEqualizerPreset() must read back cleanly.
+    for (uint8_t p = 0; p < SteelSeriesArctisNova5::EQUALIZER_PRESETS_COUNT; ++p) {
+        hid.writes.clear();
+        auto set_res = device.setEqualizerPreset(nullptr, p);
+        SIDETONE_ASSERT(set_res.hasValue() && !hid.writes.empty(), "setEqualizerPreset should succeed");
+        hid.reads.emplace_back(writeToReply(hid.writes[0]));
+        auto read_res = device.getEqualizerPreset(nullptr);
+        SIDETONE_ASSERT(read_res.hasValue() && !read_res->is_custom && read_res->preset == p,
+            "EQ preset readback should match exact 6-byte-per-band built-in preset");
+    }
+
+    // A parametric EQ curve with a single 0 dB peaking band must report custom, not Flat.
+    hid.writes.clear();
+    ParametricEqualizerSettings peq;
+    peq.bands.push_back(ParametricEqualizerBand {
+        .frequency = 1000.0f,
+        .gain      = 0.0f,
+        .q_factor  = 1.414f,
+        .type      = EqualizerFilterType::Peaking
+    });
+    auto peq_set = device.setParametricEqualizer(nullptr, peq);
+    SIDETONE_ASSERT(peq_set.hasValue() && !hid.writes.empty(), "setParametricEqualizer should succeed");
+    hid.reads.emplace_back(writeToReply(hid.writes[0]));
+    auto peq_read = device.getEqualizerPreset(nullptr);
+    SIDETONE_ASSERT(peq_read.hasValue() && peq_read->is_custom,
+        "parametric EQ curve must report is_custom=true, not Flat");
+
+    // A custom 10-band curve must also succeed with is_custom=true.
+    hid.writes.clear();
+    EqualizerSettings custom;
+    custom.bands = { 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    auto custom_set = device.setEqualizer(nullptr, custom);
+    SIDETONE_ASSERT(custom_set.hasValue() && !hid.writes.empty(), "setEqualizer should succeed");
+    hid.reads.emplace_back(writeToReply(hid.writes[0]));
+    auto custom_read = device.getEqualizerPreset(nullptr);
+    SIDETONE_ASSERT(custom_read.hasValue() && custom_read->is_custom,
+        "custom EQ curve must report is_custom=true");
+}
+
 void runAllSteelSeriesSidetoneTests()
 {
     std::cout << "\n=== SteelSeries Sidetone Tests ===" << std::endl;
@@ -527,6 +578,7 @@ void runAllSteelSeriesSidetoneTests()
     testNova5SidetoneAsyncStatusAndCapabilities();
     testNova5MicVolumeAndVolumeLimiterReadback();
     testNova5UxSettingsReadbackAndGating();
+    testNova5EqualizerPresetReadback();
     std::cout << "  SteelSeries sidetone tests passed" << std::endl;
 }
 

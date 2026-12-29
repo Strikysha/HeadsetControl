@@ -329,7 +329,7 @@ inline void FeatureHandlerRegistry::registerAllHandlers()
         auto r = dev->getEqualizerPreset(h);
         if (r.hasError())
             return r.error();
-        return FeatureOutput::success(r->preset);
+        return FeatureOutput::success(r->is_custom ? -1 : static_cast<int>(r->preset));
     });
 
     // CAP_EQUALIZER

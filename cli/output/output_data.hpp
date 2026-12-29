@@ -229,6 +229,7 @@ struct DeviceData {
     std::optional<SidetoneData> sidetone;
     std::optional<HeadsetVolumeData> headset_volume;
     std::optional<int> equalizer_preset; // active preset, as -p takes it
+    bool equalizer_preset_custom = false; // true when active curve is custom/parametric
     std::optional<int> noise_filter;
     std::optional<int> microphone_volume;
     std::optional<bool> volume_limiter;
@@ -301,7 +302,9 @@ struct DeviceData {
             headset_volume->serialize(s);
         }
 
-        if (equalizer_preset.has_value()) {
+        if (equalizer_preset_custom) {
+            s.write("equalizer_preset", std::string_view("custom"));
+        } else if (equalizer_preset.has_value()) {
             s.write("equalizer_preset", *equalizer_preset);
         }
 
