@@ -264,6 +264,13 @@ public:
     [[nodiscard]] Result<MicMuteLedBrightnessResult> setMicMuteLedBrightness(uint8_t brightness);
 
     /**
+     * @brief Read microphone mute LED brightness
+     *
+     * Only available when canRead(CAP_MICROPHONE_MUTE_LED_BRIGHTNESS) is true.
+     */
+    [[nodiscard]] Result<MicMuteLedBrightnessResult> getMicMuteLedBrightness();
+
+    /**
      * @brief Set microphone noise filter level
      * @param level 0 = off, 1 = low, 2 = high
      */
@@ -347,6 +354,13 @@ public:
      * @param minutes Minutes until power-off (0 = disabled)
      */
     [[nodiscard]] Result<InactiveTimeResult> setInactiveTime(uint8_t minutes);
+
+    /**
+     * @brief Read inactive time (auto power-off)
+     *
+     * Only available when canRead(CAP_INACTIVE_TIME) is true.
+     */
+    [[nodiscard]] Result<InactiveTimeResult> getInactiveTime();
 
     /**
      * @brief Set Bluetooth when powered on
