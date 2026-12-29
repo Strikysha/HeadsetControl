@@ -525,29 +525,33 @@ std::optional<cli::ParseError> configureParser(cli::ArgumentParser& parser, Opti
                     // each variant: capabilities all of them report get an "x", ones
                     // only some report get an "x*" (explained by a footnote below the
                     // table in the README). Capabilities that can also be read back
-                    // get an "r" instead of the "x".
+                    // get an "r" (or "r*" when read-back only applies to some variants).
                     int caps_any     = 0;
                     int caps_all     = 0;
                     int readable_any = 0;
+                    int readable_all = 0;
                     bool first       = true;
                     for (uint16_t pid : device->getProductIds()) {
                         device->setMatchedProductId(pid);
-                        const int caps = device->getAdvertisedCapabilities();
+                        const int caps     = device->getAdvertisedCapabilities();
+                        const int readable = device->getCapabilities() & device->getReadableCapabilities();
                         caps_any |= caps;
                         caps_all = first ? caps : (caps_all & caps);
-                        readable_any |= device->getCapabilities() & device->getReadableCapabilities();
-                        first = false;
+                        readable_any |= readable;
+                        readable_all = first ? readable : (readable_all & readable);
+                        first        = false;
                     }
                     device->setMatchedProductId(0);
                     if (first) { // device without product IDs
-                        caps_any = caps_all = device->getAdvertisedCapabilities();
-                        readable_any        = device->getCapabilities() & device->getReadableCapabilities();
+                        caps_any = caps_all         = device->getAdvertisedCapabilities();
+                        readable_any = readable_all = device->getCapabilities() & device->getReadableCapabilities();
                     }
 
                     for (int j = 0; j < NUM_CAPABILITIES; j++) {
                         const char* mark = (readable_any & B(j)) ? "r" : "x";
                         if (caps_all & B(j)) {
-                            std::cout << " " << mark << " |";
+                            const bool partial_read = (readable_any & B(j)) && !(readable_all & B(j));
+                            std::cout << " " << mark << (partial_read ? "*" : "") << " |";
                         } else if (caps_any & B(j)) {
                             std::cout << " " << mark << "* |";
                         } else {

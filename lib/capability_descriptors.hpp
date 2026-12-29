@@ -97,7 +97,7 @@ inline constexpr std::array<CapabilityDescriptor, NUM_CAPABILITIES> CAPABILITY_D
         .description = "Get or set auto-shutoff time in minutes (0 = never)",
         .min_value   = 0,
         .max_value   = 90,
-        .value_hint  = "<0-90>" },
+        .value_hint  = "[0-90]" },
 
     // CAP_CHATMIX_STATUS
     {
@@ -174,7 +174,7 @@ inline constexpr std::array<CapabilityDescriptor, NUM_CAPABILITIES> CAPABILITY_D
         .description = "Get or set microphone mute LED brightness",
         .min_value   = 0,
         .max_value   = 3,
-        .value_hint  = "<0-3>" },
+        .value_hint  = "[0-3]" },
 
     // CAP_MICROPHONE_VOLUME
     {
@@ -185,7 +185,7 @@ inline constexpr std::array<CapabilityDescriptor, NUM_CAPABILITIES> CAPABILITY_D
         .description = "Get or set microphone volume level",
         .min_value   = 0,
         .max_value   = 128,
-        .value_hint  = "<0-128>" },
+        .value_hint  = "[0-128]" },
 
     // CAP_VOLUME_LIMITER
     {
@@ -196,7 +196,7 @@ inline constexpr std::array<CapabilityDescriptor, NUM_CAPABILITIES> CAPABILITY_D
         .description = "Get or set volume limiter state",
         .min_value   = 0,
         .max_value   = 1,
-        .value_hint  = "<0|1>" },
+        .value_hint  = "[0|1]" },
 
     // CAP_BT_WHEN_POWERED_ON
     {
