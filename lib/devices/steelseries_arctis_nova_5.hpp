@@ -50,6 +50,10 @@ public:
     static constexpr size_t VOLUME_LIMITER_OFFSET = 63;
     static constexpr uint8_t MIC_VOLUME_MAX_STEP  = 15;
 
+    // UX settings frame (0xa0) offsets (verified on Nova 5 0x2232).
+    static constexpr size_t INACTIVE_TIME_OFFSET = 1;
+    static constexpr size_t MUTE_LED_OFFSET      = 2;
+
     // Where the sidetone level sits in the audio settings frame (0x20), and
     // the normalised value to report for each of the eleven device steps.
     // Level 0 is "off" and reports 0; every other entry sits inside the
@@ -114,16 +118,19 @@ public:
         return { .usagepage = 0xffc0, .usageid = 0x1, .interface_id = 3 };
     }
 
-    /// Sidetone is read back out of the 0x20 audio settings frame (see
-    /// getSidetone). Advertised through getAdvertisedCapabilities(), which
-    /// turns this into CAP_SIDETONE_STATUS.
-    ///
-    /// Not gated per product ID, unlike the Nova 7 Gen 2: the 5X descriptor
-    /// (0x2253) includes the 5's base descriptor, so both variants share the
-    /// audio_settings struct this reads — sidetone at offset 62.
-    constexpr int getReadableCapabilities() const override
+    /// Audio settings (0x20: sidetone, mic volume, volume limiter) are shared
+    /// across Nova 5 (0x2232) and Nova 5X (0x2253). UX settings (0xa0:
+    /// inactive time, mic mute LED brightness) are verified on 0x2232 only,
+    /// so gate those two reads on the matched product ID until a 5X owner
+    /// confirms 0xa0. EQ preset read-back is intentionally omitted until a
+    /// contract for custom/parametric curves is agreed upstream.
+    int getReadableCapabilities() const override
     {
-        return B(CAP_SIDETONE) | B(CAP_MICROPHONE_VOLUME) | B(CAP_VOLUME_LIMITER);
+        int readable = B(CAP_SIDETONE) | B(CAP_MICROPHONE_VOLUME) | B(CAP_VOLUME_LIMITER);
+        if (getMatchedProductId() == 0x2232) {
+            readable |= B(CAP_INACTIVE_TIME) | B(CAP_MICROPHONE_MUTE_LED_BRIGHTNESS);
+        }
+        return readable;
     }
 
     std::optional<EqualizerInfo> getEqualizerInfo() const override
@@ -299,7 +306,30 @@ public:
         return InactiveTimeResult {
             .minutes     = minutes,
             .min_minutes = 0,
-            .max_minutes = 255
+            .max_minutes = 90
+        };
+    }
+
+    Result<InactiveTimeResult> getInactiveTime(hid_device* device_handle) override
+    {
+        auto reply = readUxSettings(device_handle);
+        if (!reply) {
+            return reply.error();
+        }
+
+        if (reply->bytes_read < INACTIVE_TIME_OFFSET + 1) {
+            return DeviceError::protocolError("SteelSeries UX settings response too short");
+        }
+
+        const uint8_t minutes = reply->data[INACTIVE_TIME_OFFSET];
+        if (minutes > 90) {
+            return DeviceError::protocolError("Invalid SteelSeries inactive time value");
+        }
+
+        return InactiveTimeResult {
+            .minutes     = minutes,
+            .min_minutes = 0,
+            .max_minutes = 90
         };
     }
 
@@ -380,6 +410,42 @@ public:
 
         return MicMuteLedBrightnessResult {
             .brightness     = brightness,
+            .min_brightness = 0,
+            .max_brightness = 3
+        };
+    }
+
+    Result<MicMuteLedBrightnessResult> getMicMuteLedBrightness(hid_device* device_handle) override
+    {
+        auto reply = readUxSettings(device_handle);
+        if (!reply) {
+            return reply.error();
+        }
+
+        if (reply->bytes_read < MUTE_LED_OFFSET + 1) {
+            return DeviceError::protocolError("SteelSeries UX settings response too short");
+        }
+
+        uint8_t normalized = 0;
+        switch (reply->data[MUTE_LED_OFFSET]) {
+        case 0x00:
+            normalized = 0;
+            break;
+        case 0x01:
+            normalized = 1;
+            break;
+        case 0x04:
+            normalized = 2;
+            break;
+        case 0x0A:
+            normalized = 3;
+            break;
+        default:
+            return DeviceError::protocolError("Invalid SteelSeries mic mute LED brightness value");
+        }
+
+        return MicMuteLedBrightnessResult {
+            .brightness     = normalized,
             .min_brightness = 0,
             .max_brightness = 3
         };
