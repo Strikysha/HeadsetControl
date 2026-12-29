@@ -300,6 +300,8 @@ void testCNullHandling()
     ASSERT_EQ(HSC_RESULT_INVALID_PARAM, hsc_get_mic_volume(nullptr, &setting), "get_mic_volume(null) should fail");
     bool limiter_enabled = false;
     ASSERT_EQ(HSC_RESULT_INVALID_PARAM, hsc_get_volume_limiter(nullptr, &limiter_enabled), "get_volume_limiter(null) should fail");
+    ASSERT_EQ(HSC_RESULT_INVALID_PARAM, hsc_get_inactive_time(nullptr, &setting), "get_inactive_time(null) should fail");
+    ASSERT_EQ(HSC_RESULT_INVALID_PARAM, hsc_get_mic_mute_led_brightness(nullptr, &setting), "get_mic_mute_led_brightness(null) should fail");
     ASSERT_EQ(0, hsc_get_readable_capabilities(nullptr), "get_readable_capabilities(null) should be 0");
 
     ASSERT_EQ(HSC_RESULT_INVALID_PARAM, hsc_set_light_color(nullptr, 0, 0, 0), "set_light_color(null) should fail");

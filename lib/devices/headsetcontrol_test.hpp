@@ -273,7 +273,7 @@ public:
 
     Result<MicVolumeResult> setMicVolume([[maybe_unused]] hid_device* device_handle, uint8_t volume) override
     {
-        return MicVolumeResult { .volume = volume, .min_volume = 0, .max_volume = 100 };
+        return MicVolumeResult { .volume = volume, .min_volume = 0, .max_volume = 128 };
     }
 
     Result<MicVolumeResult> getMicVolume([[maybe_unused]] hid_device* device_handle) override

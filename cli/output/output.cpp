@@ -37,8 +37,9 @@ using namespace headsetcontrol::serializers;
 // is reported even for black.
 // 1.10: structured output gained the additive "equalizer_preset" and
 // "noise_filter" fields for devices that support reading them back.
-// 1.11: structured output gained the additive "microphone_volume" and
-// "volume_limiter" fields for devices that support reading them back.
+// 1.11: structured output gained the additive "microphone_volume",
+// "volume_limiter", "inactive_time", and "microphone_mute_led_brightness"
+// fields for devices that support reading them back.
 constexpr std::string_view API_VERSION = "1.11";
 constexpr std::string_view APP_NAME    = "HeadsetControl";
 
@@ -714,7 +715,11 @@ void outputStandard(const OutputData& data, bool print_capabilities)
         }
 
         if (dev.inactive_time.has_value()) {
-            s.println("Inactive time: {} min", *dev.inactive_time);
+            if (*dev.inactive_time == 0) {
+                s.println("Inactive time: never");
+            } else {
+                s.println("Inactive time: {} min", *dev.inactive_time);
+            }
             outputted = true;
         }
 

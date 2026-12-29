@@ -327,8 +327,10 @@ protected:
                 return DeviceError::timeout("No SteelSeries settings response received");
             }
 
-            // A short 0xb0 report is still one to skip, not a bad response.
-            if (response[0] == 0xb0) {
+            // A short 0xb0 status report, or a reply for the other settings
+            // frame (0x20 / 0xa0) broadcast to every open hidraw handle, is
+            // one to skip rather than a bad response.
+            if (response[0] == 0xb0 || (response[0] != opcode && (response[0] == 0x20 || response[0] == 0xa0))) {
                 continue;
             }
 

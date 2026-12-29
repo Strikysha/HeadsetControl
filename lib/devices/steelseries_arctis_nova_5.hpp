@@ -44,18 +44,22 @@ public:
     static constexpr int EQUALIZER_FREQ_MAX       = 20000;
     static constexpr int EQUALIZER_FREQ_DISABLED  = 20001;
 
+    // Audio settings frame (0x20) offsets: ten 6-byte EQ bands sit at 1..60.
+    static constexpr size_t MIC_VOLUME_OFFSET     = 61;
+    static constexpr size_t SIDETONE_OFFSET       = 62;
+    static constexpr size_t VOLUME_LIMITER_OFFSET = 63;
+    static constexpr uint8_t MIC_VOLUME_MAX_STEP  = 15;
+
+    // UX settings frame (0xa0) offsets (verified on Nova 5 0x2232).
+    static constexpr size_t INACTIVE_TIME_OFFSET = 1;
+    static constexpr size_t MUTE_LED_OFFSET      = 2;
+
     // Where the sidetone level sits in the audio settings frame (0x20), and
     // the normalised value to report for each of the eleven device steps.
     // Level 0 is "off" and reports 0; every other entry sits inside the
     // bucket mapSidetoneToDiscrete<11>() produces for that step, so a value
     // read here goes back to the same step through setSidetone(); the top
     // step reports full scale rather than its bucket's midpoint.
-    static constexpr size_t MIC_VOLUME_OFFSET     = 61;
-    static constexpr size_t SIDETONE_OFFSET       = 62;
-    static constexpr size_t VOLUME_LIMITER_OFFSET = 63;
-    static constexpr uint8_t MIC_VOLUME_MAX_STEP  = 15;
-    static constexpr size_t INACTIVE_TIME_OFFSET  = 1;
-    static constexpr size_t MUTE_LED_OFFSET       = 2;
     static constexpr std::array<uint8_t, 11> SIDETONE_LEVELS {
         0, 16, 27, 38, 49, 60, 71, 82, 93, 104, 128
     };
@@ -114,17 +118,19 @@ public:
         return { .usagepage = 0xffc0, .usageid = 0x1, .interface_id = 3 };
     }
 
-    /// Sidetone is read back out of the 0x20 audio settings frame (see
-    /// getSidetone). Advertised through getAdvertisedCapabilities(), which
-    /// turns this into CAP_SIDETONE_STATUS.
-    ///
-    /// Not gated per product ID, unlike the Nova 7 Gen 2: the 5X descriptor
-    /// (0x2253) includes the 5's base descriptor, so both variants share the
-    /// audio_settings struct this reads — sidetone at offset 62.
-    constexpr int getReadableCapabilities() const override
+    /// Audio settings (0x20: sidetone, mic volume, volume limiter) are shared
+    /// across Nova 5 (0x2232) and Nova 5X (0x2253). UX settings (0xa0:
+    /// inactive time, mic mute LED brightness) are verified on 0x2232 only,
+    /// so gate those two reads on the matched product ID until a 5X owner
+    /// confirms 0xa0. EQ preset read-back is intentionally omitted until a
+    /// contract for custom/parametric curves is agreed upstream.
+    int getReadableCapabilities() const override
     {
-        return B(CAP_SIDETONE) | B(CAP_MICROPHONE_VOLUME) | B(CAP_VOLUME_LIMITER)
-            | B(CAP_INACTIVE_TIME) | B(CAP_MICROPHONE_MUTE_LED_BRIGHTNESS) | B(CAP_EQUALIZER_PRESET);
+        int readable = B(CAP_SIDETONE) | B(CAP_MICROPHONE_VOLUME) | B(CAP_VOLUME_LIMITER);
+        if (getMatchedProductId() == 0x2232) {
+            readable |= B(CAP_INACTIVE_TIME) | B(CAP_MICROPHONE_MUTE_LED_BRIGHTNESS);
+        }
+        return readable;
     }
 
     std::optional<EqualizerInfo> getEqualizerInfo() const override
@@ -318,7 +324,7 @@ public:
         return InactiveTimeResult {
             .minutes     = reply->data[INACTIVE_TIME_OFFSET],
             .min_minutes = 0,
-            .max_minutes = 255
+            .max_minutes = 90
         };
     }
 
@@ -541,42 +547,6 @@ public:
         }
 
         return EqualizerPresetResult { .preset = preset, .total_presets = EQUALIZER_PRESETS_COUNT };
-    }
-
-    Result<EqualizerPresetResult> getEqualizerPreset(hid_device* device_handle) override
-    {
-        auto reply = readAudioSettings(device_handle);
-        if (!reply) {
-            return reply.error();
-        }
-
-        constexpr size_t EQ_END_OFFSET = 1 + EQUALIZER_BANDS * 6;
-        if (reply->bytes_read < EQ_END_OFFSET) {
-            return DeviceError::protocolError("SteelSeries settings response too short");
-        }
-
-        const std::array<const std::array<float, EQUALIZER_BANDS>*, EQUALIZER_PRESETS_COUNT> presets {
-            &PRESET_FLAT, &PRESET_BASS, &PRESET_FOCUS, &PRESET_SMILEY
-        };
-
-        for (uint8_t p = 0; p < EQUALIZER_PRESETS_COUNT; ++p) {
-            bool matches = true;
-            for (int i = 0; i < EQUALIZER_BANDS; ++i) {
-                const uint8_t filter_byte = reply->data[1 + 6 * i + 2];
-                const uint8_t raw_gain    = reply->data[1 + 6 * i + 3];
-                const uint8_t expected    = static_cast<uint8_t>(EQUALIZER_GAIN_BASE + (*presets[p])[i] * 2);
-                const bool graphic_filter = (filter_byte == 0x01 || filter_byte == 0x04 || filter_byte == 0x05);
-                if (!graphic_filter || raw_gain != expected) {
-                    matches = false;
-                    break;
-                }
-            }
-            if (matches) {
-                return EqualizerPresetResult { .preset = p, .total_presets = EQUALIZER_PRESETS_COUNT };
-            }
-        }
-
-        return DeviceError::notSupported("Active equalizer curve does not match a built-in preset");
     }
 
     Result<EqualizerResult> setEqualizer(hid_device* device_handle, const EqualizerSettings& settings) override
